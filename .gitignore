@@ -1,0 +1,36 @@
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python Bytecode & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Streamlit Local Secrets & Config Overrides
+.streamlit/
+
+# Playwright / Browser Artifacts
+playwright-report/
+test-results/
+
+# Local Data Exports (Prevent committing scraped datasets)
+*.csv
+*.json
+!package.json
+
+# IDE & OS Files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+notes.txt
+legacy_scripts/
