@@ -1,8 +1,14 @@
 import streamlit as st
-from config import CUSTOM_CSS
+
+from charts import render_charts, render_kpis
+from config import ALLOW_LIVE_FETCH, CACHE_TTL_SECONDS, CUSTOM_CSS
+from scraper import StatsguruFetchError, clean_dataframe, fetch_pages, parse_saved_pages
 from url_builder import render_query_panel
-from scraper import fetch_data, clean_dataframe
-from charts import render_kpis, render_charts
+
+@st.cache_data(show_spinner=False, ttl=CACHE_TTL_SECONDS, max_entries=20)
+def cached_fetch(url: str, pages: int):
+    """Cache results so re-running the same query doesn't hit Statsguru again."""
+    return fetch_pages(url, pages)
 
 st.set_page_config(
     page_title="Statsguru Developer Analytics",
@@ -20,7 +26,7 @@ st.markdown(
         <div class="hero-badge">⚡ Developer Cricket Data &amp; Visual Studio</div>
         <h1>🏏 Statsguru Live Analytics</h1>
         <p>
-            Build exact ESPNcricinfo Statsguru queries visually, extract structured cricket datasets, 
+            Build exact ESPNcricinfo Statsguru queries visually, extract structured cricket datasets,
             prototype custom visualizations in the Chart Studio, or export clean CSVs for your own apps.
         </p>
     </div>
@@ -28,27 +34,51 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-st.markdown(
-    """
-    <div class="main-footer">
-        <strong>⚠️ Non-Affiliation &amp; Legal Disclaimer:</strong> 
-        Statsguru Live Analytics is an independent, unofficial open-source developer utility. 
-        It is <strong>not</strong> affiliated with, endorsed by, sponsored by, or developed in association 
-        with ESPNcricinfo, ESPN Inc., or any official cricket governing body. 
-        "ESPNcricinfo" and "Statsguru" are registered trademarks of their respective owners. 
-        This tool merely constructs public query URLs and parses publicly accessible web tables 
-        for personal, educational, and research purposes. Users are solely responsible for complying 
-        with ESPNcricinfo's Terms of Use and applicable data policies.
-    </div>
-    """,
-    unsafe_allow_html=True
+st.warning(
+    "**Unofficial, non-commercial project.** Not affiliated with or endorsed by ESPNcricinfo, ESPN or Disney. "
+    "No permission has been requested from or granted by ESPNcricinfo to access or use its data. "
+    "Statsguru data remains the property of its owners; use it for personal, non-commercial purposes only. "
+    "See DISCLAIMER.md in the repository.",
+    icon="⚠️",
 )
 
 # --- QUERY PANEL & DATA FETCH ---
 url, pages, run = render_query_panel()
 
+with st.container(border=True):
+    st.markdown("#### 📥 Load Data")
+    # Live fetch is the default. Uploading saved pages is the fallback for
+    # deployments with STATSGURU_ALLOW_LIVE_FETCH=0, or when Statsguru refuses requests.
+    source_options = []
+    if ALLOW_LIVE_FETCH:
+        source_options.append("🌐 Fetch live from Statsguru")
+    source_options.append("📄 Upload saved Statsguru HTML")
+    source = st.radio("Data source", source_options, horizontal=True, label_visibility="collapsed")
+
+    if source.startswith("🌐"):
+        st.caption("Click **🚀 Fetch Live & Analyse** above to run the query you built.")
+        acknowledged = st.checkbox(
+            "I understand ESPNcricinfo's terms restrict automated access, that this project has no permission "
+            "from ESPNcricinfo, and that I am responsible for my own use. I'll keep requests small and infrequent.",
+            key="ack_live_fetch",
+        )
+        if run and not acknowledged:
+            st.error("Please tick the acknowledgement above before fetching live data.")
+            run = False
+    else:
+        st.caption(
+            "Open your query with **Open in Statsguru**, then save each results page from your browser "
+            "(Ctrl/Cmd + S → *Webpage, HTML only*) and upload the files here. Parsing happens locally; "
+            "the app makes no requests to ESPNcricinfo."
+        )
+        uploads = st.file_uploader("Saved Statsguru pages", type=["html", "htm"], accept_multiple_files=True)
+        if uploads and st.button("📊 Analyse Uploaded Pages", type="primary"):
+            st.session_state.df = parse_saved_pages(f.getvalue().decode("utf-8", errors="replace") for f in uploads)
+            st.session_state.fetch_messages = []
+        run = False
+
 if run:
-    if ";size=" not in url:
+    if ";size=" not in url and "&size=" not in url:
         url += ";size=200"
 
     loader_placeholder = st.empty()
@@ -64,19 +94,29 @@ if run:
                 </div>
             </div>
             <div>
-                <div class="loader-title">🏏 Bowling a quick spell at Statsguru...</div>
-                <div class="loader-sub">Launching off-screen browser &amp; extracting live records. Please wait.</div>
+                <div class="loader-title">🏏 Bowling a gentle spell at Statsguru...</div>
+                <div class="loader-sub">Fetching pages with a polite pause between requests. Please wait.</div>
             </div>
         </div>
         """,
         unsafe_allow_html=True
     )
 
-    st.session_state.df = fetch_data(url, pages)
-    loader_placeholder.empty()
+    try:
+        data, messages = cached_fetch(url, int(pages))
+        st.session_state.df = data
+        st.session_state.fetch_messages = messages
+    except StatsguruFetchError as exc:
+        st.session_state.pop("df", None)
+        st.error(str(exc))
+    finally:
+        loader_placeholder.empty()
+
+for msg in st.session_state.get("fetch_messages", []):
+    st.warning(msg)
 
 if "df" not in st.session_state:
-    st.info("👆 Configure your Statsguru filters or use the default URL above, then click **Fetch & Analyze Data**.")
+    st.info("👆 Build a query above, tick the acknowledgement and click **🚀 Fetch Live & Analyse**.")
     st.stop()
 
 if st.session_state.df.empty:
@@ -152,27 +192,28 @@ with head_col2:
         data=csv_data,
         file_name="statsguru_dataset.csv",
         mime="text/csv",
-        width='stretch'
+        width="stretch"
     )
 with head_col3:
-    json_data = filtered.to_json(orient="records", indent=2).encode("utf-8")
+    json_data = filtered.to_json(orient="records", indent=2, date_format="iso").encode("utf-8")
     st.download_button(
         label="⬇️ Export JSON",
         data=json_data,
         file_name="statsguru_dataset.json",
         mime="application/json",
-        width='stretch'
+        width="stretch"
     )
 
 display_df = filtered.reset_index(drop=True)
 display_df.index += 1
-st.dataframe(display_df, width='stretch', height=400)
+st.dataframe(display_df, width="stretch", height=400)
 
 # --- FOOTER ---
 st.markdown(
     """
     <div class="main-footer">
-        Statsguru Developer Analytics • Build exact Statsguru queries, prototype charts, and export CSV/JSON datasets.
+        Statsguru Developer Analytics • Unofficial, non-commercial fan project • Not affiliated with ESPNcricinfo •
+        Exports are for personal analysis only; please don't republish scraped datasets.
     </div>
     """,
     unsafe_allow_html=True
