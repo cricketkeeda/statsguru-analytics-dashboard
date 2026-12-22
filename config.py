@@ -1,7 +1,35 @@
+import os
+from datetime import date
+
+# ---------------------------------------------------------------------------
+# Data-source & politeness settings
+# ---------------------------------------------------------------------------
+# Hosts the app is allowed to fetch from. Anything else is rejected so the app
+# can never be used as a generic scraper/proxy for arbitrary sites.
+STATSGURU_BASE = "https://stats.espncricinfo.com/ci/engine/stats/index.html"
+ALLOWED_HOSTS = {"stats.espncricinfo.com", "stats.cricinfo.com"}
+
+# Rows Statsguru returns per page when size=200 is requested.
+ROWS_PER_PAGE = 200
+
+# Hard cap on pages per fetch (200 rows each). Keep this low to avoid placing
+# load on a third-party service. Override with STATSGURU_MAX_PAGES if needed.
+MAX_PAGES = int(os.getenv("STATSGURU_MAX_PAGES", "10"))
+
+# Seconds to wait between page requests. Do not lower this aggressively.
+REQUEST_DELAY_SECONDS = float(os.getenv("STATSGURU_REQUEST_DELAY", "3"))
+
+# Cache fetched results so repeated runs of the same query don't re-request.
+CACHE_TTL_SECONDS = int(os.getenv("STATSGURU_CACHE_TTL", str(6 * 60 * 60)))
+
+# Set STATSGURU_ALLOW_LIVE_FETCH=0 when deploying publicly (e.g. Streamlit
+# Community Cloud) so the hosted app only parses HTML files users upload.
+ALLOW_LIVE_FETCH = os.getenv("STATSGURU_ALLOW_LIVE_FETCH", "1") not in {"0", "false", "False"}
+
 CUSTOM_CSS = """
 <style>
     /* Import clean modern font */
-    @import url('https://googleapis.com');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
 
     html, body, [class*="css"] {
         font-family: 'Inter', sans-serif;
@@ -215,7 +243,7 @@ CUSTOM_CSS = """
 PALETTE = ["#008060", "#0F4C75", "#D97706", "#6366F1", "#EC4899", "#14B8A6"]
 
 DEFAULT_URL = (
-    "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+    f"{STATSGURU_BASE}?"
     "class=1;filter=advanced;orderby=balls_faced;size=200;template=results;type=batting;view=innings"
 )
 
@@ -328,7 +356,8 @@ RESULT_CATEGORY_MAP = {
     "Won": "1",
     "Lost": "2",
     "Tied": "3",
-    "Drawn / No Result": "4"
+    "Drawn": "4",
+    "No Result": "5"
 }
 
 INNINGS_MAP = {
@@ -442,8 +471,19 @@ SORT_MAP = {
     "Best Bowling Economy": "economy_rate",
     "Best Bowling Strike Rate": "bowling_strike_rate",
     "Most Matches": "matches",
-    "Match Date (Newest)": "start",
-    "Match Date (Oldest)": "start;orderbyad=reverse"
+    "Match Date": "start",
+}
+
+# Sensible sort options (and default first) per discipline. Use the
+# "Reverse Sort" toggle for oldest-first / lowest-first.
+SORT_OPTIONS_BY_DISCIPLINE = {
+    "batting": ["Most Runs", "Balls Faced", "Highest Batting Average", "Highest Batting Strike Rate",
+                "Most Centuries (100s)", "Most Half-Centuries (50s)", "Most Fours", "Most Sixes",
+                "Minutes Batted", "Most Matches", "Match Date"],
+    "bowling": ["Most Wickets", "Best Bowling Average", "Best Bowling Economy", "Best Bowling Strike Rate",
+                "Most Runs", "Most Matches", "Match Date"],
+    "allround": ["Most Runs", "Most Wickets", "Highest Batting Average", "Best Bowling Average",
+                 "Most Matches", "Match Date"],
 }
 
 CONTINENT_MAP = {
@@ -481,7 +521,7 @@ QUAL_FIELD_MAP = {
 
 # Generate cricket seasons (e.g., '2025/26', '2025', '2024/25', ...)
 SEASON_LIST = []
-for yr in range(2026, 1876, -1):
+for yr in range(date.today().year, 1876, -1):
     SEASON_LIST.append(f"{yr}/{str(yr + 1)[-2:]}")
     SEASON_LIST.append(str(yr))
 
@@ -546,27 +586,27 @@ BALLS_PER_OVER_MAP = {
 PRESET_QUERIES = {
     "Custom (Use Visual Builder / Default URL)": None,
     "🏏 Test Double Centuries (200+ Runs, Sorted by Highest Score)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=1;filter=advanced;orderby=runs;qualmin1=200;qualval1=runs;size=200;template=results;type=batting;view=innings"
     ),
     "⚡ Explosive T20I Knocks (50+ Runs at 200+ Strike Rate)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=3;filter=advanced;orderby=batting_strike_rate;qualmin1=50;qualval1=runs;qualmin2=200;qualval2=batting_strike_rate;size=200;template=results;type=batting;view=innings"
     ),
     "🎯 Away Test 5-Wicket Hauls (Bowling Innings)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=1;filter=advanced;home_or_away=2;orderby=wickets;qualmin1=5;qualval1=wickets;size=200;template=results;type=bowling;view=innings"
     ),
     "🏆 ICC ODI World Cup Career Batting Leaders (Min 10 Inns)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=2;filter=advanced;orderby=runs;qualmin1=10;qualval1=innings;size=200;template=results;trophy=12;type=batting;view=default"
     ),
     "🤝 Highest Test Opening Partnerships (1st Wicket Stands)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=1;filter=advanced;fow_wicket=1;orderby=fow_runs;size=200;template=results;type=fow;view=innings"
     ),
     "📅 Test Batting Output by Decade (Historical Trend View)": (
-        "https://stats.cricinfo.com/ci/engine/stats/index.html?"
+        f"{STATSGURU_BASE}?"
         "class=1;filter=advanced;orderby=decade;size=200;template=results;type=batting;view=decade"
     )
 }
